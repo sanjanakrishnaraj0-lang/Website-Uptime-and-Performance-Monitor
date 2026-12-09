@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Uptime Monitor (Flask)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/app.py",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Seed Sample Demo Data",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/seed_data.py",
+      "args": ["--reset"],
+      "console": "integratedTerminal"
+    }
+  ]
+}

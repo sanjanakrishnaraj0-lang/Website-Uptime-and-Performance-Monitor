@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseWatch — Website Uptime & Performance Monitor</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <h1>PulseWatch</h1>
+          <p class="subtitle">Website Uptime &amp; Performance Monitor</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="channel-pills" title="Configured alert channels">
+          <span class="pill pill-on">Dashboard Alerts</span>
+          <span class="pill {{ 'pill-on' if alert_channels.email else 'pill-off' }}">
+            Email {{ 'ON' if alert_channels.email else 'OFF' }}
+          </span>
+          <span class="pill {{ 'pill-on' if alert_channels.telegram else 'pill-off' }}">
+            Telegram {{ 'ON' if alert_channels.telegram else 'OFF' }}
+          </span>
+        </div>
+
+        <span class="interval-badge">
+          Every {{ stats.check_interval_minutes }} min
+        </span>
+
+        <form action="{{ url_for('check_all_now') }}" method="POST" class="inline-form">
+          <button type="submit" class="btn btn-primary" id="checkAllBtn">
+            Run All Checks
+          </button>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <section class="flash-list" aria-label="Notifications">
+          {% for category, msg in messages %}
+            <div class="flash flash-{{ category }}">{{ msg }}</div>
+          {% endfor %}
+        </section>
+      {% endif %}
+    {% endwith %}
+
+    <!-- KPI Summary Cards -->
+    <section class="kpi-grid" aria-label="Summary metrics">
+      <article class="kpi-card">
+        <span class="kpi-label">Monitored Sites</span>
+        <strong class="kpi-value" id="kpiTotal">{{ stats.total_sites }}</strong>
+      </article>
+      <article class="kpi-card kpi-up">
+        <span class="kpi-label">Sites Up</span>
+        <strong class="kpi-value" id="kpiUp">{{ stats.up_count }}</strong>
+      </article>
+      <article class="kpi-card kpi-down">
+        <span class="kpi-label">Sites Down</span>
+        <strong class="kpi-value" id="kpiDown">{{ stats.down_count }}</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Avg Response Time</span>
+        <strong class="kpi-value" id="kpiLatency">
+          {% if stats.avg_response_ms is not none %}
+            {{ stats.avg_response_ms }} ms
+          {% else %}
+            —
+          {% endif %}
+        </strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Overall 24h Uptime</span>
+        <strong class="kpi-value" id="kpiUptime">
+          {% if stats.overall_uptime_24h is not none %}
+            {{ stats.overall_uptime_24h }}%
+          {% else %}
+            —
+          {% endif %}
+        </strong>
+      </article>
+    </section>
+
+    <!-- Add Website Form -->
+    <section class="card">
+      <div class="card-header">
+        <h2>Add Website to Monitor</h2>
+        <label class="auto-refresh-toggle">
+          <input type="checkbox" id="autoRefreshToggle" checked />
+          <span>Auto-refresh (30s)</span>
+        </label>
+      </div>
+      <form action="{{ url_for('add_site') }}" method="POST" class="add-site-form">
+        <div class="field">
+          <label for="siteName">Display Name</label>
+          <input
+            type="text"
+            id="siteName"
+            name="name"
+            placeholder="e.g. GitHub"
+            required
+          />
+        </div>
+        <div class="field field-wide">
+          <label for="siteUrl">Website URL</label>
+          <input
+            type="text"
+            id="siteUrl"
+            name="url"
+            placeholder="https://github.com"
+            required
+          />
+        </div>
+        <div class="field field-btn">
+          <button type="submit" class="btn btn-accent">+ Add &amp; Check</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Monitored Websites Table -->
+    <section class="card">
+      <div class="card-header">
+        <h2>Monitored Websites</h2>
+        <span class="muted" id="lastRefreshedText">Live status &amp; uptime history</span>
+      </div>
+
+      {% if sites %}
+        <div class="table-wrap">
+          <table class="sites-table">
+            <thead>
+              <tr>
+                <th>Website</th>
+                <th>Status</th>
+                <th>HTTP</th>
+                <th>Latency</th>
+                <th>24h Uptime</th>
+                <th>7d Uptime</th>
+                <th>30d Uptime</th>
+                <th>SSL Expiry</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="sitesTableBody">
+              {% for site in sites %}
+                {% set latest = site.latest_check %}
+                <tr data-site-id="{{ site.id }}">
+                  <td>
+                    <div class="site-name">{{ site.name }}</div>
+                    <a href="{{ site.url }}" target="_blank" rel="noopener noreferrer" class="site-url">
+                      {{ site.url }}
+                    </a>
+                  </td>
+                  <td>
+                    {% if latest is none %}
+                      <span class="badge badge-pending">PENDING</span>
+                    {% elif latest.is_up %}
+                      <span class="badge badge-up">UP</span>
+                    {% else %}
+                      <span class="badge badge-down" title="{{ latest.error_message or 'Down' }}">DOWN</span>
+                    {% endif %}
+                  </td>
+                  <td class="mono">
+                    {% if latest and latest.status_code %}
+                      {{ latest.status_code }}
+                    {% elif latest %}
+                      ERR
+                    {% else %}
+                      —
+                    {% endif %}
+                  </td>
+                  <td class="mono">
+                    {% if latest and latest.response_time_ms is not none %}
+                      {{ latest.response_time_ms }} ms
+                    {% else %}
+                      —
+                    {% endif %}
+                  </td>
+                  <td class="mono">
+                    {{ "%.2f%%"|format(site.uptime_24h) if site.uptime_24h is not none else "—" }}
+                  </td>
+                  <td class="mono">
+                    {{ "%.2f%%"|format(site.uptime_7d) if site.uptime_7d is not none else "—" }}
+                  </td>
+                  <td class="mono">
+                    {{ "%.2f%%"|format(site.uptime_30d) if site.uptime_30d is not none else "—" }}
+                  </td>
+                  <td>
+                    {% if not site.url.startswith("https://") %}
+                      <span class="ssl-pill ssl-na">HTTP</span>
+                    {% elif site.ssl_expiry_days is not none %}
+                      {% if site.ssl_expiry_days < 0 %}
+                        <span class="ssl-pill ssl-danger" title="{{ site.ssl_expiry_date }}">Expired</span>
+                      {% elif site.ssl_expiry_days < 30 %}
+                        <span class="ssl-pill ssl-warn" title="Expires {{ site.ssl_expiry_date }}">{{ site.ssl_expiry_days }}d left</span>
+                      {% else %}
+                        <span class="ssl-pill ssl-ok" title="Expires {{ site.ssl_expiry_date }}">{{ site.ssl_expiry_days }}d</span>
+                      {% endif %}
+                    {% elif site.ssl_error %}
+                      <span class="ssl-pill ssl-danger" title="{{ site.ssl_error }}">SSL Err</span>
+                    {% else %}
+                      <span class="ssl-pill ssl-na">—</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <div class="row-actions">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-ghost select-chart-btn"
+                        data-site-id="{{ site.id }}"
+                      >
+                        Chart
+                      </button>
+                      <form action="{{ url_for('check_single_site', site_id=site.id) }}" method="POST" class="inline-form">
+                        <button type="submit" class="btn btn-sm btn-ghost">Check</button>
+                      </form>
+                      <form
+                        action="{{ url_for('delete_site', site_id=site.id) }}"
+                        method="POST"
+                        class="inline-form"
+                        onsubmit="return confirm('Remove {{ site.name }} and all its check history?');"
+                      >
+                        <button type="submit" class="btn btn-sm btn-danger">Remove</button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="empty-state">
+          <p>No websites are being monitored yet.</p>
+          <p class="muted">
+            Add a website above (e.g. <code>https://github.com</code>) or run
+            <code>python seed_data.py</code> to load sample history for a demo.
+          </p>
+        </div>
+      {% endif %}
+    </section>
+
+    <!-- Chart & Alert Feed Split Grid -->
+    <section class="split-grid">
+      <article class="card chart-card">
+        <div class="card-header chart-header">
+          <div>
+            <h2>Response Time History</h2>
+            <p class="muted" id="chartSubtitle">Select a website to inspect latency &amp; check logs</p>
+          </div>
+          <div class="chart-controls">
+            <select id="siteSelect" aria-label="Select website for chart">
+              {% for site in sites %}
+                <option value="{{ site.id }}">{{ site.name }}</option>
+              {% endfor %}
+            </select>
+            <div class="range-group" role="group" aria-label="Chart time range">
+              <button type="button" class="btn btn-sm range-btn active" data-days="1">24h</button>
+              <button type="button" class="btn btn-sm range-btn" data-days="7">7d</button>
+              <button type="button" class="btn btn-sm range-btn" data-days="30">30d</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-container">
+          <canvas id="responseChart"></canvas>
+        </div>
+
+        <div class="recent-checks-wrap">
+          <h3>Recent Checks (<span id="recentChecksSite">—</span>)</h3>
+          <div class="table-wrap">
+            <table class="mini-table">
+              <thead>
+                <tr>
+                  <th>Time (UTC)</th>
+                  <th>State</th>
+                  <th>HTTP</th>
+                  <th>Response</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody id="recentChecksBody">
+                <tr><td colspan="5" class="muted">No check data selected.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </article>
+
+      <article class="card alerts-card">
+        <div class="card-header">
+          <h2>State-Change Alerts</h2>
+          <span class="muted">Only triggered on UP &harr; DOWN transitions</span>
+        </div>
+        <div id="alertsList" class="alerts-list">
+          {% if alerts %}
+            {% for alert in alerts %}
+              <div class="alert-item alert-{{ alert.event_type|lower }}">
+                <div class="alert-top">
+                  <span class="badge {{ 'badge-down' if alert.event_type == 'DOWN' else 'badge-up' }}">
+                    {{ alert.event_type }}
+                  </span>
+                  <strong>{{ alert.site_name }}</strong>
+                  <span class="muted mono">{{ alert.sent_at }} UTC</span>
+                </div>
+                <div class="alert-meta">
+                  <span>{{ alert.message }}</span>
+                  <span class="channel-tag">via {{ alert.channel }}</span>
+                </div>
+              </div>
+            {% endfor %}
+          {% else %}
+            <div class="empty-state small">
+              <p>No downtime or recovery alerts recorded yet.</p>
+              <p class="muted">
+                Configure SMTP or Telegram in <code>.env</code> to send external notifications.
+              </p>
+            </div>
+          {% endif %}
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>
