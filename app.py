@@ -33,7 +33,10 @@ logger = logging.getLogger(__name__)
 CHECK_INTERVAL_MINUTES = max(1, int(os.environ.get("CHECK_INTERVAL_MINUTES", "1")))
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-uptime-monitor-secret-key")
+app.secret_key = os.environ.get(
+    "FLASK_SECRET_KEY",
+    "dev-uptime-monitor-secret-key"
+)
 
 _scheduler: BackgroundScheduler | None = None
 
@@ -100,6 +103,13 @@ def start_scheduler() -> None:
     atexit.register(lambda: scheduler.shutdown(wait=False) if scheduler.running else None)
     logger.info("Background check scheduler started (every %s min).", CHECK_INTERVAL_MINUTES)
 
+# Initialize database before accepting requests.
+database.init_db()
+
+logger.info("Using SQLite database: %s", database.get_db_path())
+
+# Start background monitoring.
+start_scheduler()
 
 @app.route("/")
 def index():

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import logging
+
+logger = logging.getLogger(__name__)
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterator
@@ -17,12 +20,19 @@ def get_db_path() -> str:
     return os.environ.get("UPTIME_DB_PATH", DEFAULT_DB_PATH)
 
 
+
 @contextmanager
 def get_connection() -> Iterator[sqlite3.Connection]:
-    """Yield a SQLite connection with foreign keys enabled and dict-like rows."""
-    conn = sqlite3.connect(get_db_path(), timeout=15)
+    """Yield a SQLite connection with foreign keys enabled."""
+    db_path = get_db_path()
+
+    # Ensure the database directory exists.
+    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+
+    conn = sqlite3.connect(db_path, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
+
     try:
         yield conn
         conn.commit()
@@ -33,16 +43,17 @@ def get_connection() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+
 def utc_now_str() -> str:
     """Return current UTC timestamp formatted consistently for SQLite comparisons."""
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
+
 def init_db() -> None:
-    """Create database tables and indexes if they do not already exist."""
+    """Create database tables and indexes if missing."""
     with get_connection() as conn:
-        conn.executescript(
-            """
+        conn.executescript("""
             CREATE TABLE IF NOT EXISTS sites (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
@@ -63,7 +74,8 @@ def init_db() -> None:
                 is_up INTEGER NOT NULL,
                 error_message TEXT DEFAULT NULL,
                 checked_at TEXT NOT NULL,
-                FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+                FOREIGN KEY (site_id)
+                    REFERENCES sites (id) ON DELETE CASCADE
             );
 
             CREATE TABLE IF NOT EXISTS alert_logs (
@@ -75,7 +87,8 @@ def init_db() -> None:
                 channel TEXT NOT NULL,
                 message TEXT NOT NULL,
                 sent_at TEXT NOT NULL,
-                FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE SET NULL
+                FOREIGN KEY (site_id)
+                    REFERENCES sites (id) ON DELETE SET NULL
             );
 
             CREATE INDEX IF NOT EXISTS idx_checks_site_time
@@ -83,8 +96,20 @@ def init_db() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_alerts_sent_at
                 ON alert_logs (sent_at DESC);
-            """
-        )
+        """)
+
+        tables = conn.execute("""
+            SELECT name FROM sqlite_master
+            WHERE type = 'table'
+        """).fetchall()
+
+        table_names = [row["name"] for row in tables]
+
+        if "sites" not in table_names:
+            raise RuntimeError("Database initialization failed: sites table missing.")
+
+        logger.info("Database initialized successfully.")
+
 
 
 def add_site(name: str, url: str) -> int:
