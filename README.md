@@ -4,6 +4,10 @@ A beginner-friendly, full-stack **Website Uptime & Performance Monitor** built w
 
 It periodically checks a list of websites, records HTTP status codes, response times, up/down status, and SSL certificate expiry dates in SQLite, displays live dashboards with interactive latency charts and uptime percentages (`24h`, `7d`, `30d`), and triggers **state-change alerts** (`UP ↔ DOWN`) to prevent alert spam.
 
+## 🚀 Live Demo
+
+**[PulseWatch — Open Live Dashboard](https://website-uptime-and-performance-monitor-8de2.onrender.com/)**
+
 ---
 
 ## Features
